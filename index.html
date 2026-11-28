@@ -282,7 +282,7 @@
       .panel.active { display: block; }
 
       /* ---------- Daftar ---------- */
-      .searchrow { display: flex; gap: 8px; }
+      .searchrow { display: flex; gap: 8px; scroll-margin-top: 64px; }
       .searchbox { position: relative; flex: 1; min-width: 0; }
       .searchbox > svg {
         position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
@@ -1784,6 +1784,10 @@
         });
       });
       el("search").addEventListener("input", function () { query = this.value; renderList(); });
+      el("search").addEventListener("focus", function () {
+        var row = this.closest(".searchrow");
+        setTimeout(function () { row.scrollIntoView({ behavior: "smooth", block: "start" }); }, 300);
+      });
       document.querySelectorAll(".filters .fchip").forEach(function (ch) {
         ch.addEventListener("click", function () {
           document.querySelectorAll(".filters .fchip").forEach(function (x) { x.classList.remove("active"); });
