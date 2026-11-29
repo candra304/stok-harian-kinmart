@@ -1398,11 +1398,28 @@
         });
         return out;
       }
+      /* Tanggal yang belum punya data sendiri mewarisi status tanggal
+         terakhir yang tersimpan sebelumnya (kemarin, atau hari terakhir
+         yang ada datanya) — bukan default bawaan. Hanya kalau belum ada
+         satu pun tanggal tersimpan, pakai INITIAL (pemakaian pertama). */
+      function latestSavedBefore(key) {
+        var keys = Object.keys(store.days || {}).filter(function (k) {
+          return k < key && store.days[k];
+        }).sort();
+        return keys.length ? keys[keys.length - 1] : null;
+      }
+      function statusesFor(key) {
+        var saved = dayStatuses(store.days[key]);
+        if (saved) return validStatuses(saved);
+        var prev = latestSavedBefore(key);
+        if (prev) return validStatuses(dayStatuses(store.days[prev]));
+        return validStatuses(null);
+      }
 
       var viewDate = todayKey();
       var followingToday = true;
       var edited = false;
-      var state = validStatuses(dayStatuses(store.days[viewDate]));
+      var state = statusesFor(viewDate);
       function saveDay() {
         store.days[viewDate] = { s: Object.assign({}, state), u: Date.now() };
         edited = true;
@@ -1431,7 +1448,7 @@
       function loadDate(key, follow) {
         viewDate = key;
         followingToday = !!follow;
-        state = validStatuses(dayStatuses(store.days[viewDate]));
+        state = statusesFor(viewDate);
         edited = false;
         undoStack = [];
         syncUndoBtn();
@@ -1751,7 +1768,7 @@
         delArmedKey = null;
         delete store.days[dk];
         persist();
-        if (dk === viewDate) { state = validStatuses(null); edited = false; syncSavedLabel(); }
+        if (dk === viewDate) { state = statusesFor(viewDate); edited = false; syncSavedLabel(); }
         refresh();
         toast("Histori " + fmtDate(dk) + " dihapus.");
       });
@@ -1765,7 +1782,7 @@
       setInterval(function () {
         if (followingToday && todayKey() !== viewDate) {
           loadDate(todayKey(), true);
-          toast("Tanggal berganti — data hari baru dimulai.");
+          toast("Tanggal berganti — data hari ini ikut kemarin, silakan cek & ubah.");
         }
       }, 30000);
 
@@ -2058,7 +2075,7 @@
             if (data.bg) { store.bg = normBg(data.bg); }
             if (data.appearance) { store.appearance = normAppearance(data.appearance); }
             if (data.listSize) { store.listSize = normListSize(data.listSize); }
-            state = validStatuses(dayStatuses(store.days[viewDate]));
+            state = statusesFor(viewDate);
             persist();
             applyBg();
             applyAppearance();
