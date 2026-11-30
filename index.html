@@ -1841,6 +1841,39 @@
           btn.classList.toggle("listening", on);
           btn.setAttribute("aria-label", on ? "Mendengarkan… tekan untuk berhenti" : "Cari pakai suara");
         }
+        /* "cabe bakul kosong" -> { status: "K", name: "cabe bakul" }.
+           Kata status dicari dulu sebagai frasa ("tidak ada") baru kata tunggal,
+           supaya "ada" di dalam "tidak ada" tidak salah dibaca Ready. */
+        function normWords(s) { return s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(); }
+        function parseVoiceCommand(text) {
+          var t = normWords(text);
+          var status = null, rest = t, i, w, re;
+          var kosongWords = ["tidak ada", "nggak ada", "ngga ada", "gak ada", "ga ada", "kosong", "habis", "abis"];
+          var readyWords = ["ready", "ada"];
+          for (i = 0; i < kosongWords.length; i++) {
+            w = kosongWords[i];
+            re = new RegExp("\\b" + w.replace(/ /g, "\\s+") + "\\b", "g");
+            if (re.test(rest)) { status = "K"; rest = rest.replace(re, " "); }
+          }
+          if (!status) {
+            for (i = 0; i < readyWords.length; i++) {
+              w = readyWords[i];
+              re = new RegExp("\\b" + w + "\\b", "g");
+              if (re.test(rest)) { status = "R"; rest = rest.replace(re, " "); }
+            }
+          }
+          return { status: status, name: normWords(rest) };
+        }
+        function findItems(name) {
+          if (!name) return [];
+          /* Nama persis selalu menang — "kangkung" itu Kangkung, bukan Kangkung baby.
+             Kalau tidak ada yang persis, cari yang namanya mengandung ucapan
+             ("bakul" -> Cabe bakul); ucapan yang mengandung nama barang
+             ("bayam langit") TIDAK dihitung, supaya tidak salah tebak. */
+          var exact = NAMES.filter(function (n) { return normWords(n) === name; });
+          if (exact.length) return exact;
+          return NAMES.filter(function (n) { return normWords(n).indexOf(name) !== -1; });
+        }
         btn.addEventListener("click", function () {
           if (listening) { try { rec.stop(); } catch (e) {} return; }
           try {
@@ -1852,15 +1885,42 @@
               var text = "";
               try { text = ev.results[0][0].transcript || ""; } catch (e) {}
               text = text.trim();
-              if (text) {
-                var inp = el("search");
-                inp.value = text;
-                query = text;
+              if (!text) return;
+              var inp = el("search");
+              var cmd = parseVoiceCommand(text);
+              /* Perintah langsung: nama barang + Ready/Kosong, dan barangnya
+                 ketemu tepat satu — toggle langsung dipindah, tanpa ketik. */
+              if (cmd.status && cmd.name) {
+                var matches = findItems(cmd.name);
+                if (matches.length === 1) {
+                  var n = matches[0];
+                  inp.value = n;
+                  query = n;
+                  renderList();
+                  var row = inp.closest(".searchrow");
+                  if (row) row.scrollIntoView({ behavior: "smooth", block: "start" });
+                  if (state[n] !== cmd.status) { pushUndo(); state[n] = cmd.status; saveDay(); refresh(); }
+                  toast(n + " → " + LABEL[cmd.status]);
+                  return;
+                }
+                /* Tidak ketemu / ketemu banyak: tampilkan calonnya di search. */
+                inp.value = cmd.name;
+                query = cmd.name;
                 renderList();
-                var row = inp.closest(".searchrow");
-                if (row) row.scrollIntoView({ behavior: "smooth", block: "start" });
-                toast("Didengar: " + text);
+                var row2 = inp.closest(".searchrow");
+                if (row2) row2.scrollIntoView({ behavior: "smooth", block: "start" });
+                toast(matches.length > 1
+                  ? "Ada " + matches.length + " barang " + cmd.name + " — sebut yang lebih lengkap."
+                  : "Barang tidak ketemu: " + cmd.name);
+                return;
               }
+              /* Tanpa kata Ready/Kosong: sekadar cari seperti biasa. */
+              inp.value = text;
+              query = text;
+              renderList();
+              var row3 = inp.closest(".searchrow");
+              if (row3) row3.scrollIntoView({ behavior: "smooth", block: "start" });
+              toast("Didengar: " + text);
             };
             rec.onerror = function (ev) {
               var err = ev && ev.error;
@@ -1871,7 +1931,7 @@
             rec.onend = function () { setListening(false); };
             rec.start();
             setListening(true);
-            toast("Mendengarkan… sebut nama barangnya.");
+            toast("Mendengarkan… sebut nama barang + Ready/Kosong.");
           } catch (e) {
             toast("Cari suara tidak bisa dimulai di browser ini.");
           }
